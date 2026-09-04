@@ -176,8 +176,8 @@ Knobs, all in `source/neonlib.py` except `GROW`:
 |---|---|---|
 | `GLASS` | 3 dark slate blue stops | Glass tint gradient |
 | `GLASS_RED` | 3 dark rose stops | Tint for `unavail.cur` only — deliberately off-palette, it is the set's only semantic colour |
-| `ALPHA` | `0.72` | Glass opacity. Lower = more see-through, harder to see |
-| `GRAIN` | `0.115` | Frost speckle strength. `0` gives smooth glass |
+| `ALPHA` | `0.86` | Glass opacity. Lower = more see-through, harder to see |
+| `GRAIN` | `0.115` | Frost speckle strength. `0` gives smooth glass. Note it modulates alpha multiplicatively, so raising `ALPHA` much above `0.86` starts clipping the speckle at 255 and flattens the frost |
 | `RIM` | `1.45` | White edge width in design units |
 | `RIM_COLOR` / `RIM_ALPHA` | white / `0.95` | Edge colour and opacity |
 | `GROW` (in `shapes.py`) | `0.0` | Extra bulk under the rim |

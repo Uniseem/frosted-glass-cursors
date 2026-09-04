@@ -16,7 +16,7 @@ ANI_SIZES = [32, 48, 64]
 GLASS = [(0x60, 0x73, 0x94), (0x3E, 0x4F, 0x6E), (0x2E, 0x3C, 0x58)]
 GLASS_RED = [(0x73, 0x64, 0x66), (0x6E, 0x46, 0x4E), (0x67, 0x37, 0x46)]
 
-ALPHA = 0.72        # base glass opacity
+ALPHA = 0.86        # base glass opacity (transparency 28% -> 14%)
 GRAIN = 0.115       # frost speckle strength
 
 # flat white edge. no blur, no bloom - the rim is a hard band between the
