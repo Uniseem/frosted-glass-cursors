@@ -1,9 +1,9 @@
 # Frosted Glass — Windows cursor scheme
 
-A complete 17-pointer Windows mouse cursor scheme: translucent smoked frosted glass,
-speckled frost texture, soft drop shadow, no outline and no edge highlight.
-Rendered from vector source at 5 resolutions (32/48/64/96/128 px) so it stays
-sharp on high-DPI displays.
+A complete 17-pointer Windows mouse cursor scheme: translucent smoked glass with
+a flat white edge, speckled frost texture and a soft drop shadow. No glow, no
+bloom. Rendered from vector source at 5 resolutions (32/48/64/96/128 px) so it
+stays sharp on high-DPI displays.
 
 ![the set](preview/set.png)
 
@@ -178,37 +178,42 @@ Knobs, all in `source/neonlib.py` except `GROW`:
 | `GLASS_RED` | 3 dark rose stops | Tint for `unavail.cur` only |
 | `ALPHA` | `0.72` | Glass opacity. Lower = more see-through, harder to see |
 | `GRAIN` | `0.115` | Frost speckle strength. `0` gives smooth glass |
-| `GROW` (in `shapes.py`) | `1.0` | Silhouette weight in design units |
+| `RIM` | `1.45` | White edge width in design units |
+| `RIM_COLOR` / `RIM_ALPHA` | white / `0.95` | Edge colour and opacity |
+| `GROW` (in `shapes.py`) | `0.0` | Extra bulk under the rim |
 
 Every shape function has the signature `fn(canvas, grow)` and must draw itself
-expanded by `grow` in design units. The design space is 32 units square,
+expanded by `grow` in design units — it is called twice, at `grow` and at
+`grow + rim`, and the rim is the difference between the two. The design space is 32 units square,
 matching a 32 px cursor.
 
 ### Constraints worth knowing before you edit
 
-- <a id="legibility"></a>**Glass depth is a straight trade between light and
-  dark backgrounds.** With no outline, a translucent pointer cannot be equally
-  readable on white and on black — the glass is the only thing carrying it, with
-  the drop shadow helping only on light backgrounds. `preview/depth-ladder.png`
-  renders five depths over white, mid grey and near-black; the shipped tint is
-  the 4th, which is decisive on light and mid backgrounds and still legible on
-  dark. One step darker starts to lose the pointer on dark backgrounds.
-
-  ![depth ladder](preview/depth-ladder.png)
+- <a id="legibility"></a>**The white edge is what makes it readable on any
+  background, not the glass.** The rim is a hard band between the grown and
+  ungrown silhouette — no blur and no bloom anywhere in the pipeline, so it
+  reads as an outline and never as a glow. On a white page the rim disappears
+  and the dark glass carries the shape; on a dark one the glass recedes and the
+  rim carries it. Without it, a translucent pointer cannot be legible on both.
 - **Speckle must be applied at the final pixel size.** `speckle()` runs inside
   `write_cur`/`write_ani` after each `resize()`. Applied to the hi-res render
   instead, downsampling averages it into a flat wash and the frost texture
   vanishes.
-- **`grow` eats gaps at twice the rate.** A 1.5-unit gap between two fingers
-  closes completely at `grow=0.8`. Use `etch()` to carve separation back out by
-  thinning alpha along a line — it also avoids drawing anything that would read
-  as an edge highlight. See `HAND_ETCH` and `PEN_ETCH`.
+- **The rim closes gaps narrower than `2 × RIM`, and that is load-bearing.**
+  The hand's 1.5-unit finger gaps are narrower than the rim, so the outer
+  silhouette seals over them while the glass core keeps them open — and the rim,
+  being exactly that difference, comes out filling each gap with white. Widening
+  those gaps past `2 × RIM` would replace the white separators with holes. Where
+  two parts genuinely overlap and no gap exists (thumb against palm, pen nib
+  against body), `lines_layer()` draws the crease instead. See `HAND_CREASE` and
+  `PEN_CREASE`.
 - **Budget for the miter spike at sharp tips.** A tip with interior angle θ
-  extends `grow / sin(θ/2)` past the vertex. Keep that inside the 32-unit box
+  extends `(grow + RIM) / sin(θ/2)` past the vertex. Keep that inside the 32-unit box
   or the shape will clip at the canvas edge.
-- **Concave notches need to stay wider than `2 × grow`.** This is why
-  `move.cur` builds at `grow=0.45` — at `1.0` its four inner notches fill in and
-  it reads as a diamond instead of a four-way arrow.
+- **Concave notches need to stay wider than `2 × RIM`.** Same mechanism, but
+  here the closing is unwanted: `move.cur` builds at `rim=1.2` because at the
+  full `1.45` its four inner notches seal and it reads as a diamond instead of a
+  four-way arrow. `ibeam` and `cross` are trimmed for the same reason.
 
 ## License
 

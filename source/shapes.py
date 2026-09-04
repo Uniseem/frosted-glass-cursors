@@ -2,20 +2,21 @@
 """Frosted Glass cursor set - shape definitions and generation."""
 import math, os
 from PIL import Image
-from neonlib import (C, N, S, U, GLASS, GLASS_RED, ALPHA, GRAIN, grow_poly, rot, mv,
-                     build, frost, etch, gradient, over, drop_shadow,
+from neonlib import (C, N, S, U, GLASS, GLASS_RED, ALPHA, GRAIN, RIM, RIM_COLOR,
+                     RIM_ALPHA, grow_poly, rot, mv, build, frost, lines_layer,
+                     gradient, over, sub_mask, drop_shadow,
                      write_cur, write_ani, resize, CUR_SIZES, ANI_SIZES)
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 os.makedirs(OUT, exist_ok=True)
 
-GROW = 1.0          # silhouette weight, in design units (32 units == 32 px)
+GROW = 0.0          # extra bulk under the rim, in design units (32 units == 32 px)
 
 
 # ------------------------------------------------------------------ helpers
-def fit_topleft(polys, grow=GROW, pad=0.5):
-    """Shift a group of polygons so the grown extreme sits at (pad, pad)."""
-    g = [p for poly in polys for p in grow_poly(poly, grow)]
+def fit_topleft(polys, grow=GROW, rim=RIM, pad=0.35):
+    """Shift a group of polygons so the outer (rimmed) extreme sits at (pad, pad)."""
+    g = [p for poly in polys for p in grow_poly(poly, grow + rim)]
     dx = pad - min(p[0] for p in g)
     dy = pad - min(p[1] for p in g)
     return [mv(poly, dx, dy) for poly in polys]
@@ -43,6 +44,10 @@ def quad_arrow(a=1.9, b=5.3, s=7.6, h=12.8, c=16.0):
 
 
 # ------------------------------------------------------------------ shapes
+# The 1.5-unit finger gaps are narrower than 2 x RIM, so the outer silhouette
+# closes over them while the glass core keeps them open. The rim is exactly
+# that difference, so the gaps come out filled with white - which is the
+# separation we want, for free.
 FINGERS = [(5.0, 1.7, 8.4, 16.0, 1.7),
            (9.9, 2.2, 13.3, 16.0, 1.7),
            (14.8, 3.2, 18.2, 16.0, 1.7),
@@ -50,12 +55,9 @@ FINGERS = [(5.0, 1.7, 8.4, 16.0, 1.7),
 PALM = (4.6, 12.2, 23.2, 27.6, 5.2)
 THUMB = (2.6, 15.8, 6.6, 24.2, 2.1)
 
-# grooves are carved back out after the glass is laid down, so the fingers stay
-# separate no matter how much the silhouette grow merges them
-HAND_ETCH = [((9.15, 3.4), (9.15, 13.6)),
-             ((14.05, 4.2), (14.05, 13.6)),
-             ((18.95, 6.2), (18.95, 13.6)),
-             ((6.9, 15.2), (6.9, 21.8))]
+# the thumb overlaps the palm rather than sitting beside it, so no gap exists
+# for the rim to fill - this crease is drawn instead
+HAND_CREASE = [((6.6, 15.4), (6.6, 21.6))]
 
 
 def hand(cv, g):
@@ -84,8 +86,8 @@ def _lerp(p, q, t):
     return (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
 
 
-PEN_ETCH = [(PEN_BODY[0], PEN_BODY[1]),
-            (_lerp(PEN_BODY[0], PEN_BODY[3], 0.42), _lerp(PEN_BODY[1], PEN_BODY[2], 0.42))]
+PEN_CREASE = [(PEN_BODY[0], PEN_BODY[1]),
+              (_lerp(PEN_BODY[0], PEN_BODY[3], 0.42), _lerp(PEN_BODY[1], PEN_BODY[2], 0.42))]
 
 
 def pen_shape(cv, g):
@@ -93,10 +95,11 @@ def pen_shape(cv, g):
     cv.poly(PEN_BODY, g)
 
 
-def spinner(centre, radius, width, angle, sweep=105.0):
-    """Frosted ring with a denser glass segment sweeping round it."""
+def spinner(centre, radius, width, angle, sweep=105.0, rim=RIM * 0.8):
+    """White-edged frosted ring with a denser glass segment sweeping round it."""
     cx, cy = centre
     track = C(); track.ring(cx, cy, radius, width)
+    outer = C(); outer.ring(cx, cy, radius, width, rim)
     arc = C(); arc.arc(cx, cy, radius, width * 0.94, angle, angle + sweep)
     head = C(); head.disc(cx + radius * math.cos(math.radians(angle + sweep)),
                           cy + radius * math.sin(math.radians(angle + sweep)),
@@ -106,9 +109,10 @@ def spinner(centre, radius, width, angle, sweep=105.0):
     spin.paste(head.im, (0, 0), head.im)
 
     img = Image.new('RGBA', (N, N), (0, 0, 0, 0))
-    img = over(img, drop_shadow(track.im))
-    img = over(img, gradient(track.im, GLASS, alpha=ALPHA * 0.6))
-    img = over(img, gradient(spin, GLASS, alpha=ALPHA * 1.25))
+    img = over(img, drop_shadow(outer.im))
+    img = over(img, gradient(sub_mask(outer.im, track.im), [RIM_COLOR], alpha=RIM_ALPHA))
+    img = over(img, gradient(track.im, GLASS, alpha=ALPHA * 0.62))
+    img = over(img, gradient(spin, GLASS, alpha=ALPHA * 1.3))
     return img
 
 
@@ -116,10 +120,10 @@ def spinner(centre, radius, width, angle, sweep=105.0):
 def gen(verbose=True):
     made = {}
 
-    def emit(name, fn, hx, hy, grow=GROW, tint=GLASS, layers=(), post=None):
-        img = build(fn, grow=grow, tint=tint)
-        for lfn, lgrow in layers:
-            img = over(img, build(lfn, grow=lgrow, tint=tint))
+    def emit(name, fn, hx, hy, grow=GROW, rim=RIM, tint=GLASS, layers=(), post=None):
+        img = build(fn, grow=grow, rim=rim, tint=tint)
+        for lfn, lrim in layers:
+            img = over(img, build(lfn, grow=grow, rim=lrim, tint=tint))
         if post:
             img = post(img)
         p = os.path.join(OUT, name + ".cur")
@@ -132,27 +136,27 @@ def gen(verbose=True):
     emit("arrow", lambda c, g: c.poly(ARROW, g), 0, 0)
 
     emit("help", lambda c, g: c.poly(ARROW, g), 0, 0,
-         layers=[(lambda c, g: c.text((24.4, 9.4), "?", 17.0, g), GROW)])
+         layers=[(lambda c, g: c.text((24.4, 9.4), "?", 17.0, g), RIM)])
 
-    emit("link", hand, 7, 0, grow=0.8, post=lambda im: etch(im, HAND_ETCH, w=1.5, keep=0.26))
-    emit("pin", hand, 7, 0, grow=0.8, layers=[(pin_badge, 0.8)],
-         post=lambda im: etch(im, HAND_ETCH[:3], w=1.5, keep=0.26))
-    emit("person", hand, 7, 0, grow=0.8, layers=[(person_badge, 0.8)],
-         post=lambda im: etch(im, HAND_ETCH[:3], w=1.5, keep=0.26))
+    emit("link", hand, 7, 0, post=lambda im: lines_layer(im, HAND_CREASE))
+    emit("pin", hand, 7, 0, layers=[(pin_badge, RIM)],
+         post=lambda im: lines_layer(im, HAND_CREASE))
+    emit("person", hand, 7, 0, layers=[(person_badge, RIM)],
+         post=lambda im: lines_layer(im, HAND_CREASE))
 
-    emit("pen", pen_shape, 0, 0, post=lambda im: etch(im, PEN_ETCH, w=1.0, keep=0.3))
+    emit("pen", pen_shape, 0, 0, post=lambda im: lines_layer(im, PEN_CREASE, w=1.0))
 
     # --- text / precision ----------------------------------------------
     def ibeam(c, g):
         c.cap((16, 8.6), (16, 23.4), 2.1, g)
         c.cap((12.6, 7.5), (19.4, 7.5), 1.9, g)
         c.cap((12.6, 24.5), (19.4, 24.5), 1.9, g)
-    emit("ibeam", ibeam, 16, 16, grow=0.9)
+    emit("ibeam", ibeam, 16, 16, rim=1.15)
 
     def cross(c, g):
         c.cap((2.8, 16), (29.2, 16), 1.7, g)
         c.cap((16, 2.8), (16, 29.2), 1.7, g)
-    emit("cross", cross, 16, 16, grow=0.95)
+    emit("cross", cross, 16, 16, rim=1.0)
 
     # --- resize ---------------------------------------------------------
     NS = dbl_arrow()
@@ -160,7 +164,8 @@ def gen(verbose=True):
     emit("ew", lambda c, g: c.poly(rot(NS, 90), g), 16, 16)
     emit("nesw", lambda c, g: c.poly(rot(NS, 45), g), 16, 16)
     emit("nwse", lambda c, g: c.poly(rot(NS, -45), g), 16, 16)
-    emit("move", lambda c, g: c.poly(quad_arrow(), g), 16, 16, grow=0.45)
+    # at the full rim the four inner notches close up and it reads as a diamond
+    emit("move", lambda c, g: c.poly(quad_arrow(), g), 16, 16, rim=1.2)
 
     UP = [(16, 3.4), (21.8, 12.6), (18.6, 12.6), (18.6, 27.6),
           (13.4, 27.6), (13.4, 12.6), (10.2, 12.6)]
@@ -174,12 +179,12 @@ def gen(verbose=True):
 
     # --- animated -------------------------------------------------------
     FR, JIF = 24, 2
-    busy = [spinner((16, 16), 10.0, 4.4, -90 + 360.0 * k / FR) for k in range(FR)]
+    busy = [spinner((16, 16), 10.0, 4.0, -90 + 360.0 * k / FR, rim=1.2) for k in range(FR)]
     write_ani(os.path.join(OUT, "busy.ani"), busy, 16, 16, jif=JIF, seed=311)
 
     arrow_img = made["arrow"][1]
-    work = [over(spinner((23.8, 8.2), 5.6, 2.8, -90 + 360.0 * k / FR, sweep=115), arrow_img)
-            for k in range(FR)]
+    work = [over(spinner((23.0, 8.4), 5.2, 2.6, -90 + 360.0 * k / FR, sweep=115, rim=0.85),
+                 arrow_img) for k in range(FR)]
     write_ani(os.path.join(OUT, "working.ani"), work, 0, 0, jif=JIF, seed=743)
     if verbose:
         print("  busy.ani / working.ani  %d frames @ %d jiffies" % (FR, JIF))

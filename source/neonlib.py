@@ -10,15 +10,19 @@ N = U * S           # hi-res canvas edge
 CUR_SIZES = [32, 48, 64, 96, 128]
 ANI_SIZES = [32, 48, 64]
 
-# frosted-glass tints: cool white glass, and a red variant for "unavailable"
-# smoked glass. see preview/depth-ladder.png for the range that was
-# considered - going darker than this starts to lose the pointer on
-# dark backgrounds, since with no outline the glass is all there is
+# smoked glass, plus a rose variant for "unavailable".
+# see preview/depth-ladder.png for the range that was considered
 GLASS = [(0x69, 0x6D, 0x78), (0x4A, 0x52, 0x65), (0x3D, 0x46, 0x5B)]
 GLASS_RED = [(0x73, 0x64, 0x66), (0x6E, 0x46, 0x4E), (0x67, 0x37, 0x46)]
 
 ALPHA = 0.72        # base glass opacity
 GRAIN = 0.115       # frost speckle strength
+
+# flat white edge. no blur, no bloom - the rim is a hard band between the
+# grown and ungrown silhouette, so it reads as an outline and never as a glow
+RIM = 1.45          # rim width in design units
+RIM_COLOR = (0xFF, 0xFF, 0xFF)
+RIM_ALPHA = 0.95
 
 
 # ------------------------------------------------------------------ geometry
@@ -164,10 +168,10 @@ def sub_mask(a, b):
                                       np.asarray(b).astype(np.int16), 0).astype(np.uint8))
 
 
-def drop_shadow(mask, blur=1.3, dx=0.5, dy=0.9, alpha=0.56, clip_inside=True):
-    """Soft shadow beneath the glass. With no outline this is what keeps the
-    pointer readable on light backgrounds, so it runs stronger than usual.
-    It is clipped to the outside of the silhouette so the glass stays clean."""
+def drop_shadow(mask, blur=1.2, dx=0.45, dy=0.85, alpha=0.42, clip_inside=True):
+    """Soft shadow beneath the glass, for depth. The white rim carries
+    legibility now, so this runs lighter than it did without one. Clipped to
+    the outside of the silhouette so the glass stays clean."""
     sh = mask.filter(ImageFilter.GaussianBlur(blur * S))
     sh = sh.transform(sh.size, Image.AFFINE, (1, 0, -dx * S, 0, 1, -dy * S))
     if clip_inside:
@@ -175,32 +179,33 @@ def drop_shadow(mask, blur=1.3, dx=0.5, dy=0.9, alpha=0.56, clip_inside=True):
     return gradient(sh, [(0, 0, 0)], alpha=alpha)
 
 
-def frost(mask, tint=GLASS, alpha=ALPHA, shadow=True):
-    """Translucent frosted-glass body: no rim, no glow, just tinted glass
-    over a soft shadow. Speckle is added later, per output size."""
+def frost(core, outer, tint=GLASS, alpha=ALPHA, shadow=True):
+    """White-edged frosted glass: a hard white band between the grown and
+    ungrown silhouette, translucent tinted glass inside it, soft shadow under.
+    Speckle is added later, per output size."""
     img = Image.new('RGBA', (N, N), (0, 0, 0, 0))
     if shadow:
-        img = over(img, drop_shadow(mask))
-    return over(img, gradient(mask, tint, alpha=alpha))
+        img = over(img, drop_shadow(outer))
+    img = over(img, gradient(sub_mask(outer, core), [RIM_COLOR], alpha=RIM_ALPHA))
+    return over(img, gradient(core, tint, alpha=alpha))
 
 
-def build(draw_fn, grow=1.0, tint=GLASS, alpha=ALPHA, shadow=True):
+def build(draw_fn, grow=0.0, rim=RIM, tint=GLASS, alpha=ALPHA, shadow=True):
     """draw_fn(canvas, grow) -> None. Returns hi-res RGBA."""
-    cv = C()
-    draw_fn(cv, grow)
-    return frost(cv.im, tint=tint, alpha=alpha, shadow=shadow)
+    core = C()
+    draw_fn(core, grow)
+    outer = C()
+    draw_fn(outer, grow + rim)
+    return frost(core.im, outer.im, tint=tint, alpha=alpha, shadow=shadow)
 
 
-def etch(img, segs, w=0.8, keep=0.42):
-    """Carve grooves into the glass by thinning its alpha along `segs`.
-    Used instead of drawn lines so nothing reads as an edge highlight."""
+def lines_layer(img, segs, w=0.9, alpha=RIM_ALPHA):
+    """White creases where two merged parts need separating and the rim
+    cannot reach - a thumb against a palm, a pen nib against its body."""
     m = C()
     for p0, p1 in segs:
         m.cap(p0, p1, w)
-    a = np.asarray(img).astype(np.float32)
-    g = np.asarray(m.im).astype(np.float32) / 255.0
-    a[..., 3] *= (1.0 - g * (1.0 - keep))
-    return Image.fromarray(np.clip(a + 0.5, 0, 255).astype(np.uint8), 'RGBA')
+    return over(img, gradient(m.im, [RIM_COLOR], alpha=alpha))
 
 
 # ------------------------------------------------------------------ writers
