@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Neon Glow cursor set - rendering + .cur/.ani writers."""
+"""Frosted Glass cursor set - rendering + .cur/.ani writers."""
 import math, os, struct
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 U = 32              # design units per cursor edge
 S = 14              # supersample factor
@@ -10,9 +10,14 @@ N = U * S           # hi-res canvas edge
 CUR_SIZES = [32, 48, 64, 96, 128]
 ANI_SIZES = [32, 48, 64]
 
-NEON   = [(0x22, 0xD3, 0xEE), (0x5E, 0xA8, 0xFB), (0xA7, 0x8B, 0xFA), (0xE8, 0x7B, 0xF9)]
-DANGER = [(0xFF, 0xB4, 0x6B), (0xFF, 0x5E, 0x7A), (0xF4, 0x3F, 0x9E)]
-BODY   = [(0x1C, 0x23, 0x3C), (0x0A, 0x0D, 0x18)]
+# frosted-glass tints: cool white glass, and a red variant for "unavailable"
+# tuned so the glass still separates from a white page without an outline:
+# too pale and it vanishes on light, too dark and it vanishes on dark
+GLASS = [(0xE9, 0xEF, 0xFD), (0xA6, 0xB7, 0xDE), (0x8A, 0x9D, 0xCB)]
+GLASS_RED = [(0xFF, 0xDD, 0xE2), (0xF6, 0x9C, 0xAF), (0xE8, 0x7C, 0x9C)]
+
+ALPHA = 0.72        # base glass opacity
+GRAIN = 0.115       # frost speckle strength
 
 
 # ------------------------------------------------------------------ geometry
@@ -137,7 +142,7 @@ def gradient(mask, stops, alpha=1.0, diag=True):
     w, h = max(x1 - x0, 1), max(y1 - y0, 1)
     gx = np.linspace(0, 1, w)[None, :]
     gy = np.linspace(0, 1, h)[:, None]
-    t = np.clip(gx * 0.62 + gy * 0.38, 0, 1) if diag else np.clip(gy + 0 * gx, 0, 1)
+    t = np.clip(gx * 0.55 + gy * 0.45, 0, 1) if diag else np.clip(gy + 0 * gx, 0, 1)
     ks = np.linspace(0, 1, len(stops))
     arr = np.zeros((h, w, 3), np.float32)
     for ch in range(3):
@@ -158,38 +163,43 @@ def sub_mask(a, b):
                                       np.asarray(b).astype(np.int16), 0).astype(np.uint8))
 
 
-def shadow_layer(outer, blur=1.15, dx=0.55, dy=0.95, alpha=0.42):
-    sh = outer.filter(ImageFilter.GaussianBlur(blur * S))
+def drop_shadow(mask, blur=1.3, dx=0.5, dy=0.9, alpha=0.56, clip_inside=True):
+    """Soft shadow beneath the glass. With no outline this is what keeps the
+    pointer readable on light backgrounds, so it runs stronger than usual.
+    It is clipped to the outside of the silhouette so the glass stays clean."""
+    sh = mask.filter(ImageFilter.GaussianBlur(blur * S))
     sh = sh.transform(sh.size, Image.AFFINE, (1, 0, -dx * S, 0, 1, -dy * S))
+    if clip_inside:
+        sh = ImageChops.multiply(sh, ImageChops.invert(mask))
     return gradient(sh, [(0, 0, 0)], alpha=alpha)
 
 
-def glow_layer(outer, neon, strength=0.55):
-    g = Image.new('RGBA', (N, N), (0, 0, 0, 0))
-    g = over(g, gradient(outer.filter(ImageFilter.GaussianBlur(1.9 * S)), neon, alpha=strength))
-    g = over(g, gradient(outer.filter(ImageFilter.GaussianBlur(0.7 * S)), neon,
-                         alpha=strength * 0.5))
-    return g
-
-
-def stylize(core, outer, neon=NEON, glow=0.55, shadow=True):
+def frost(mask, tint=GLASS, alpha=ALPHA, shadow=True):
+    """Translucent frosted-glass body: no rim, no glow, just tinted glass
+    over a soft shadow. Speckle is added later, per output size."""
     img = Image.new('RGBA', (N, N), (0, 0, 0, 0))
     if shadow:
-        img = over(img, shadow_layer(outer))
-    if glow > 0:
-        img = over(img, glow_layer(outer, neon, glow))
-    img = over(img, gradient(sub_mask(outer, core), neon))
-    img = over(img, gradient(core, BODY, diag=False))
-    return img
+        img = over(img, drop_shadow(mask))
+    return over(img, gradient(mask, tint, alpha=alpha))
 
 
-def build(draw_fn, ow=1.45, neon=NEON, glow=0.55):
+def build(draw_fn, grow=1.0, tint=GLASS, alpha=ALPHA, shadow=True):
     """draw_fn(canvas, grow) -> None. Returns hi-res RGBA."""
-    core = C()
-    draw_fn(core, 0.0)
-    outer = C()
-    draw_fn(outer, ow)
-    return stylize(core.im, outer.im, neon=neon, glow=glow)
+    cv = C()
+    draw_fn(cv, grow)
+    return frost(cv.im, tint=tint, alpha=alpha, shadow=shadow)
+
+
+def etch(img, segs, w=0.8, keep=0.42):
+    """Carve grooves into the glass by thinning its alpha along `segs`.
+    Used instead of drawn lines so nothing reads as an edge highlight."""
+    m = C()
+    for p0, p1 in segs:
+        m.cap(p0, p1, w)
+    a = np.asarray(img).astype(np.float32)
+    g = np.asarray(m.im).astype(np.float32) / 255.0
+    a[..., 3] *= (1.0 - g * (1.0 - keep))
+    return Image.fromarray(np.clip(a + 0.5, 0, 255).astype(np.uint8), 'RGBA')
 
 
 # ------------------------------------------------------------------ writers
@@ -203,6 +213,24 @@ def resize(img, size):
     rgb = np.where(al > 1e-4, b[..., :3] / np.maximum(al, 1e-4), 0)
     o = np.concatenate([np.clip(rgb, 0, 1), al], -1)
     return Image.fromarray((o * 255 + 0.5).astype(np.uint8), 'RGBA')
+
+
+def speckle(img, amount=GRAIN, fine=0.045, seed=0):
+    """Frost texture. MUST run at the final pixel size - applied before
+    downsampling it would just average away to a flat wash."""
+    if amount <= 0:
+        return img
+    a = np.asarray(img).astype(np.float32) / 255.0
+    h, w = a.shape[:2]
+    rng = np.random.default_rng(seed)
+    cell = max(10, w // 2)
+    lo = (rng.random((cell, cell)) * 255).astype(np.uint8)
+    lo = np.asarray(Image.fromarray(lo, 'L').resize((w, h), Image.BICUBIC)) \
+           .astype(np.float32) / 255.0
+    mod = (lo - 0.5) * 2.0 * amount + (rng.random((h, w)).astype(np.float32) - 0.5) * 2.0 * fine
+    al = np.clip(a[..., 3] * (1.0 + mod), 0, 1)
+    rgb = np.clip(a[..., :3] * np.clip(1.0 + mod * 0.5, 0.7, 1.3)[..., None], 0, 1)
+    return Image.fromarray((np.dstack([rgb, al]) * 255 + 0.5).astype(np.uint8), 'RGBA')
 
 
 def _dib(img):
@@ -233,16 +261,21 @@ def cur_bytes(images, hx, hy):
     return struct.pack('<HHH', 0, 2, len(blobs)) + b''.join(entries) + b''.join(blobs)
 
 
-def write_cur(path, hires, hx, hy, sizes=None):
+def _frames(hires, sizes, grain, seed0):
+    return [speckle(resize(hires, s), amount=grain, seed=seed0 + s) for s in sizes]
+
+
+def write_cur(path, hires, hx, hy, sizes=None, grain=GRAIN, seed=0):
     sizes = sizes or CUR_SIZES
-    data = cur_bytes([resize(hires, s) for s in sizes], hx, hy)
+    data = cur_bytes(_frames(hires, sizes, grain, seed), hx, hy)
     open(path, 'wb').write(data)
     return data
 
 
-def write_ani(path, hires_frames, hx, hy, jif=2, sizes=None):
+def write_ani(path, hires_frames, hx, hy, jif=2, sizes=None, grain=GRAIN, seed=0):
     sizes = sizes or ANI_SIZES
-    frames = [cur_bytes([resize(f, s) for s in sizes], hx, hy) for f in hires_frames]
+    frames = [cur_bytes(_frames(f, sizes, grain, seed + 97 * i), hx, hy)
+              for i, f in enumerate(hires_frames)]
 
     def ck(cid, data):
         return cid + struct.pack('<I', len(data)) + data + (b'\x00' if len(data) % 2 else b'')

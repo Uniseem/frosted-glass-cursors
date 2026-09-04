@@ -1,10 +1,21 @@
-# Neon Glow — Windows cursor scheme
+# Frosted Glass — Windows cursor scheme
 
-A complete 17-pointer Windows mouse cursor scheme: dark body, cyan→violet gradient
-outline, soft glow, animated spinners. Rendered from vector source at 5 resolutions
-(32/48/64/96/128 px) so it stays sharp on high-DPI displays.
+A complete 17-pointer Windows mouse cursor scheme: translucent frosted glass,
+speckled frost texture, soft drop shadow, no outline and no edge highlight.
+Rendered from vector source at 5 resolutions (32/48/64/96/128 px) so it stays
+sharp on high-DPI displays.
 
 ![the set](preview/set.png)
+
+The glass is genuinely semi-transparent — content behind the pointer shows
+through:
+
+![translucency](preview/translucency.png)
+
+> **On "frosted":** Windows cursors cannot sample or blur what is behind them —
+> there is no backdrop-blur for the pointer. The frosted look is simulated with
+> a translucent tinted body plus a per-pixel speckle texture. Nothing behind the
+> pointer is actually blurred.
 
 ---
 
@@ -27,23 +38,26 @@ those platforms do not consume `.cur`/`.ani` files.
 ### Install
 
 ```powershell
-git clone https://github.com/FengYuchen1314/neon-glow-cursors.git
-powershell -ExecutionPolicy Bypass -File .\neon-glow-cursors\install.ps1
+git clone https://github.com/FengYuchen1314/frosted-glass-cursors.git
+powershell -ExecutionPolicy Bypass -File .\frosted-glass-cursors\install.ps1
 ```
 
 `install.ps1` is idempotent — running it twice is safe and will not clobber the
 backup taken on first run. It performs exactly these steps:
 
 1. Copies `cursors/*.cur` and `cursors/*.ani` to
-   `%LOCALAPPDATA%\Microsoft\Windows\Cursors\NeonGlow\`.
+   `%LOCALAPPDATA%\Microsoft\Windows\Cursors\FrostedGlass\`.
 2. Exports the current `HKCU\Control Panel\Cursors` to
-   `%LOCALAPPDATA%\Microsoft\Windows\Cursors\NeonGlow\cursors-backup.reg`
-   (**only if that file does not already exist**, so the first-run backup is
-   never overwritten by a later reinstall).
-3. Writes a `Neon Glow` entry under `HKCU\Control Panel\Cursors\Schemes` so the
-   scheme appears in Settings → Bluetooth & devices → Mouse → Additional mouse
-   settings → Pointers.
-4. Sets the 17 pointer values, `(default) = "Neon Glow"`, `Scheme Source = 2`.
+   `…\FrostedGlass\cursors-backup.reg` — **only if that file does not already
+   exist**, so the first-run backup is never overwritten by a later reinstall.
+   If an older `…\NeonGlow\cursors-backup.reg` is present (this set shipped
+   under that name first), it is carried over instead of taking a fresh
+   snapshot. Without that migration the "backup" would capture the previously
+   installed scheme rather than the user's real original pointers.
+3. Writes a `Frosted Glass` entry under `HKCU\Control Panel\Cursors\Schemes` so
+   the scheme appears in Settings → Bluetooth & devices → Mouse → Additional
+   mouse settings → Pointers, and removes the stale `Neon Glow` entry.
+4. Sets the 17 pointer values, `(default) = "Frosted Glass"`, `Scheme Source = 2`.
 5. Calls `SystemParametersInfo(SPI_SETCURSORS, 0, NULL, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)`.
 
 **No reboot and no sign-out are needed.** The pointer changes immediately. Some
@@ -54,18 +68,20 @@ already-running apps keep their old cursor until they next receive focus.
 Consider the install successful only if all three checks pass:
 
 ```powershell
+$d = "$env:LOCALAPPDATA\Microsoft\Windows\Cursors\FrostedGlass"
+
 # 1. the scheme is active
-(Get-ItemProperty 'HKCU:\Control Panel\Cursors').'(default)'   # -> Neon Glow
+(Get-ItemProperty 'HKCU:\Control Panel\Cursors').'(default)'        # -> Frosted Glass
 
 # 2. all 17 files exist
-(Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Windows\Cursors\NeonGlow" -Include *.cur,*.ani -Recurse).Count  # -> 17
+(Get-ChildItem $d -Include *.cur,*.ani -Recurse).Count              # -> 17
 
 # 3. Windows can actually parse every file
 Add-Type -Namespace W -Name U -MemberDefinition @'
 [DllImport("user32.dll", CharSet=CharSet.Unicode)]
 public static extern System.IntPtr LoadCursorFromFile(string path);
 '@
-Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Windows\Cursors\NeonGlow" -Include *.cur,*.ani -Recurse |
+Get-ChildItem $d -Include *.cur,*.ani -Recurse |
   ForEach-Object { "{0} {1}" -f $_.Name, ([W.U]::LoadCursorFromFile($_.FullName) -ne [IntPtr]::Zero) }
 # every line must end in True
 ```
@@ -73,14 +89,14 @@ Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Windows\Cursors\NeonGlow" -Include *.
 ### Uninstall
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\neon-glow-cursors\revert.ps1
+powershell -ExecutionPolicy Bypass -File .\frosted-glass-cursors\revert.ps1
 ```
 
-Restores `cursors-backup.reg` if present, otherwise falls back to the stock
-Windows Aero pointers, removes the `Neon Glow` entry from the Schemes list, and
-re-applies via `SPI_SETCURSORS`. The cursor files are left on disk so the user
-can re-select the scheme later; delete
-`%LOCALAPPDATA%\Microsoft\Windows\Cursors\NeonGlow` to remove them completely.
+Restores `cursors-backup.reg` if present (checking the `FrostedGlass` folder
+first, then the legacy `NeonGlow` one), otherwise falls back to the stock
+Windows Aero pointers, removes both scheme entries from the dropdown, and
+re-applies via `SPI_SETCURSORS`. The cursor files are left on disk; delete
+`%LOCALAPPDATA%\Microsoft\Windows\Cursors\FrostedGlass` to remove them.
 
 ### Failure modes to expect
 
@@ -89,6 +105,7 @@ can re-select the scheme later; delete
 | Script blocked from running | Execution policy | Invoke with `-ExecutionPolicy Bypass` as shown above |
 | `NativeCommandError` from `reg.exe` despite success | PowerShell 5.1 wraps a native exe's stderr in an ErrorRecord under `-ErrorAction Stop` | Already handled — never add `2>$null` to the `reg.exe` calls in these scripts |
 | Pointer unchanged in one app | That process has not refreshed its cursor | Focus another window and back, or restart the app |
+| Pointer hard to see on a white page | Expected trade-off — see [Legibility](#legibility) | Raise `ALPHA`, or darken the mid stop of `GLASS` |
 | Pointer looks the wrong size | User's `CursorBaseSize` is not 32 | Leave it — the files carry 32/48/64/96/128 px and Windows picks to match |
 
 ---
@@ -119,7 +136,7 @@ The order below is also the order Windows uses for the comma-separated
 | 15 | `Pin` | `pin.cur` | Location select | 7, 0 |
 | 16 | `Person` | `person.cur` | Person select | 7, 0 |
 
-Plus `(default) = "Neon Glow"` (REG_SZ) and `Scheme Source = 2` (REG_DWORD,
+Plus `(default) = "Frosted Glass"` (REG_SZ) and `Scheme Source = 2` (REG_DWORD,
 meaning "user-defined scheme").
 
 Both `.ani` files are 24 frames at 2 jiffies each — one revolution in 0.8 s.
@@ -142,34 +159,52 @@ python source/preview.py    # writes preview PNGs
 
 Then copy `source/out/*` over `cursors/` and re-run `install.ps1`.
 
+`source/preview.py` decodes its pixels back out of the generated `.cur`/`.ani`
+files rather than reusing the in-memory render, so the sheets double as a
+round-trip check on the binary writers.
+
 ### Where to edit
 
 | File | Contents |
 |---|---|
-| `source/neonlib.py` | Mask canvas (`C`), polygon miter-offset, gradient/glow/shadow compositing, and the `.cur` / `.ani` binary writers |
-| `source/shapes.py` | Every pointer's geometry, the palette constants, and the build list in `gen()` |
+| `source/neonlib.py` | Mask canvas (`C`), polygon miter-offset, glass/shadow/speckle compositing, and the `.cur` / `.ani` binary writers |
+| `source/shapes.py` | Every pointer's geometry and the build list in `gen()` |
 
-Key knobs in `source/shapes.py`:
+Knobs, all in `source/neonlib.py` except `GROW`:
 
-- `NEON` (in `neonlib.py`) — the outline gradient stops. `DANGER` is the
-  red/pink variant used only by `unavail.cur`.
-- `BODY` — the dark fill gradient.
-- `OW = 1.45` — outline width in design units (the design space is 32 units
-  square, matching a 32 px cursor).
-- `GLOW = 0.5` — glow strength.
+| Constant | Default | Effect |
+|---|---|---|
+| `GLASS` | 3 cool blue-white stops | Glass tint gradient |
+| `GLASS_RED` | 3 pink stops | Tint for `unavail.cur` only |
+| `ALPHA` | `0.72` | Glass opacity. Lower = more see-through, harder to see |
+| `GRAIN` | `0.115` | Frost speckle strength. `0` gives smooth glass |
+| `GROW` (in `shapes.py`) | `1.0` | Silhouette weight in design units |
 
 Every shape function has the signature `fn(canvas, grow)` and must draw itself
-expanded by `grow` in design units. The outline is then computed as
-`shape(grow=OW) − shape(grow=0)`, which is why each primitive takes `g`.
+expanded by `grow` in design units. The design space is 32 units square,
+matching a 32 px cursor.
 
-Two geometry constraints worth knowing before you edit shapes:
+### Constraints worth knowing before you edit
 
-- **Keep concave notches wider than `2 × OW`.** The outline grows into them from
-  both sides; a notch narrower than that fills in solid. This is why `move.cur`
-  uses a thinner `ow=1.2` and a head base pushed out to `s=7.6`.
+- <a id="legibility"></a>**Legibility is carried entirely by the drop shadow.**
+  With no outline, a translucent pointer cannot be equally readable on white and
+  on black. This set commits to light glass plus a strong soft shadow: the glass
+  reads on dark backgrounds, the shadow outlines it on light ones. Making the
+  glass darker to help on white will make it disappear on dark.
+- **Speckle must be applied at the final pixel size.** `speckle()` runs inside
+  `write_cur`/`write_ani` after each `resize()`. Applied to the hi-res render
+  instead, downsampling averages it into a flat wash and the frost texture
+  vanishes.
+- **`grow` eats gaps at twice the rate.** A 1.5-unit gap between two fingers
+  closes completely at `grow=0.8`. Use `etch()` to carve separation back out by
+  thinning alpha along a line — it also avoids drawing anything that would read
+  as an edge highlight. See `HAND_ETCH` and `PEN_ETCH`.
 - **Budget for the miter spike at sharp tips.** A tip with interior angle θ
-  extends `OW / sin(θ/2)` past the vertex. Keep that inside the 32-unit box or
-  the glow will clip at the canvas edge.
+  extends `grow / sin(θ/2)` past the vertex. Keep that inside the 32-unit box
+  or the shape will clip at the canvas edge.
+- **Concave notches need to stay wider than `2 × grow`.** This is why
+  `move.cur` builds at `grow=0.45` — at `1.0` its four inner notches fill in and
+  it reads as a diamond instead of a four-way arrow.
 
 ## License
 

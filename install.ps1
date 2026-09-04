@@ -1,10 +1,12 @@
-# Install the "Neon Glow" cursor scheme for the current user (no admin needed).
+# Install the "Frosted Glass" cursor scheme for the current user (no admin needed).
 $ErrorActionPreference = 'Stop'
 
-$SchemeName = 'Neon Glow'
-$Src  = Join-Path $PSScriptRoot 'cursors'
-$Dest = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Cursors\NeonGlow'
-$Key  = 'HKCU:\Control Panel\Cursors'
+$SchemeName = 'Frosted Glass'
+$Src    = Join-Path $PSScriptRoot 'cursors'
+$Root   = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Cursors'
+$Dest   = Join-Path $Root 'FrostedGlass'
+$Legacy = Join-Path $Root 'NeonGlow'      # this set shipped under that name first
+$Key    = 'HKCU:\Control Panel\Cursors'
 
 # registry value name -> file, in the order Windows stores scheme strings
 $Map = [ordered]@{
@@ -37,7 +39,15 @@ foreach ($f in $Map.Values) {
 Write-Output "installed $($Map.Count) cursor files -> $Dest"
 
 # ---- 2. back up the current settings --------------------------------------
+# Carry forward a backup made by the older "NeonGlow" install, otherwise the
+# first run here would snapshot the neon scheme and revert.ps1 could never get
+# back to what the user actually had before any of this was installed.
 $Backup = Join-Path $Dest 'cursors-backup.reg'
+$LegacyBackup = Join-Path $Legacy 'cursors-backup.reg'
+if ((-not (Test-Path $Backup)) -and (Test-Path $LegacyBackup)) {
+  Copy-Item $LegacyBackup $Backup -Force
+  Write-Output "carried over the original backup from the previous install"
+}
 if (-not (Test-Path $Backup)) {
   $null = & reg.exe export 'HKCU\Control Panel\Cursors' $Backup /y
   if ($LASTEXITCODE -ne 0) { throw "reg export failed ($LASTEXITCODE)" }
@@ -53,6 +63,8 @@ $SchemesKey = Join-Path $Key 'Schemes'
 if (-not (Test-Path $SchemesKey)) { New-Item -Path $SchemesKey -Force | Out-Null }
 New-ItemProperty -Path $SchemesKey -Name $SchemeName -Value $SchemeStr `
                  -PropertyType String -Force | Out-Null
+# drop the stale dropdown entry from the old name, if one is there
+Remove-ItemProperty -Path $SchemesKey -Name 'Neon Glow' -ErrorAction SilentlyContinue
 
 # ---- 4. apply it ----------------------------------------------------------
 foreach ($name in $Map.Keys) {
@@ -68,3 +80,6 @@ public static extern bool SystemParametersInfo(uint a, uint b, System.IntPtr c, 
 $null = [Win32.Spi]::SystemParametersInfo(0x0057, 0, [System.IntPtr]::Zero, 0x03)
 
 Write-Output "scheme '$SchemeName' applied"
+if (Test-Path $Legacy) {
+  Write-Output "note: the old folder $Legacy is no longer used and can be deleted"
+}

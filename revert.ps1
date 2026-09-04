@@ -1,12 +1,17 @@
-# Restore the mouse pointers that were in use before "Neon Glow" was installed.
+# Restore the mouse pointers that were in use before this scheme was installed.
 $ErrorActionPreference = 'Stop'
 
-$Dest   = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Cursors\NeonGlow'
-$Backup = Join-Path $Dest 'cursors-backup.reg'
+$Root   = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Cursors'
+$Dest   = Join-Path $Root 'FrostedGlass'
+$Legacy = Join-Path $Root 'NeonGlow'
 $Key    = 'HKCU:\Control Panel\Cursors'
 
+# prefer the current folder's backup, fall back to the one the older install made
+$Backup = Join-Path $Dest 'cursors-backup.reg'
+if (-not (Test-Path $Backup)) { $Backup = Join-Path $Legacy 'cursors-backup.reg' }
+
 if (Test-Path $Backup) {
-  # wipe the current values first so nothing from the neon scheme lingers
+  # wipe the current values first so no pointer from this scheme lingers
   $keep = @('ContactVisualization', 'CursorBaseSize', 'GestureVisualization', 'Schemes')
   Get-Item $Key | Select-Object -ExpandProperty Property | ForEach-Object {
     if ($keep -notcontains $_) { Remove-ItemProperty -Path $Key -Name $_ -ErrorAction SilentlyContinue }
@@ -35,8 +40,11 @@ if (Test-Path $Backup) {
   Write-Output 'no backup found - reset to the stock Windows Aero pointers'
 }
 
-# drop the scheme entry from the Settings dropdown
-Remove-ItemProperty -Path (Join-Path $Key 'Schemes') -Name 'Neon Glow' -ErrorAction SilentlyContinue
+# drop the scheme entries from the Settings dropdown
+$SchemesKey = Join-Path $Key 'Schemes'
+foreach ($n in @('Frosted Glass', 'Neon Glow')) {
+  Remove-ItemProperty -Path $SchemesKey -Name $n -ErrorAction SilentlyContinue
+}
 
 Add-Type -Namespace Win32 -Name Spi -MemberDefinition @'
 [DllImport("user32.dll", SetLastError=true)]
