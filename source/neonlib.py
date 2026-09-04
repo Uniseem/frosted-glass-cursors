@@ -11,10 +11,11 @@ CUR_SIZES = [32, 48, 64, 96, 128]
 ANI_SIZES = [32, 48, 64]
 
 # frosted-glass tints: cool white glass, and a red variant for "unavailable"
-# tuned so the glass still separates from a white page without an outline:
-# too pale and it vanishes on light, too dark and it vanishes on dark
-GLASS = [(0xD2, 0xDA, 0xF0), (0x94, 0xA3, 0xCA), (0x7A, 0x8B, 0xB6)]
-GLASS_RED = [(0xE6, 0xC7, 0xCB), (0xDB, 0x8B, 0x9C), (0xCE, 0x6E, 0x8B)]
+# smoked glass. see preview/depth-ladder.png for the range that was
+# considered - going darker than this starts to lose the pointer on
+# dark backgrounds, since with no outline the glass is all there is
+GLASS = [(0x69, 0x6D, 0x78), (0x4A, 0x52, 0x65), (0x3D, 0x46, 0x5B)]
+GLASS_RED = [(0x73, 0x64, 0x66), (0x6E, 0x46, 0x4E), (0x67, 0x37, 0x46)]
 
 ALPHA = 0.72        # base glass opacity
 GRAIN = 0.115       # frost speckle strength

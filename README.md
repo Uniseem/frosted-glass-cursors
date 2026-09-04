@@ -1,6 +1,6 @@
 # Frosted Glass — Windows cursor scheme
 
-A complete 17-pointer Windows mouse cursor scheme: translucent frosted glass,
+A complete 17-pointer Windows mouse cursor scheme: translucent smoked frosted glass,
 speckled frost texture, soft drop shadow, no outline and no edge highlight.
 Rendered from vector source at 5 resolutions (32/48/64/96/128 px) so it stays
 sharp on high-DPI displays.
@@ -174,8 +174,8 @@ Knobs, all in `source/neonlib.py` except `GROW`:
 
 | Constant | Default | Effect |
 |---|---|---|
-| `GLASS` | 3 cool blue-white stops | Glass tint gradient |
-| `GLASS_RED` | 3 pink stops | Tint for `unavail.cur` only |
+| `GLASS` | 3 smoked blue-grey stops | Glass tint gradient |
+| `GLASS_RED` | 3 dark rose stops | Tint for `unavail.cur` only |
 | `ALPHA` | `0.72` | Glass opacity. Lower = more see-through, harder to see |
 | `GRAIN` | `0.115` | Frost speckle strength. `0` gives smooth glass |
 | `GROW` (in `shapes.py`) | `1.0` | Silhouette weight in design units |
@@ -186,11 +186,15 @@ matching a 32 px cursor.
 
 ### Constraints worth knowing before you edit
 
-- <a id="legibility"></a>**Legibility is carried entirely by the drop shadow.**
-  With no outline, a translucent pointer cannot be equally readable on white and
-  on black. This set commits to light glass plus a strong soft shadow: the glass
-  reads on dark backgrounds, the shadow outlines it on light ones. Making the
-  glass darker to help on white will make it disappear on dark.
+- <a id="legibility"></a>**Glass depth is a straight trade between light and
+  dark backgrounds.** With no outline, a translucent pointer cannot be equally
+  readable on white and on black — the glass is the only thing carrying it, with
+  the drop shadow helping only on light backgrounds. `preview/depth-ladder.png`
+  renders five depths over white, mid grey and near-black; the shipped tint is
+  the 4th, which is decisive on light and mid backgrounds and still legible on
+  dark. One step darker starts to lose the pointer on dark backgrounds.
+
+  ![depth ladder](preview/depth-ladder.png)
 - **Speckle must be applied at the final pixel size.** `speckle()` runs inside
   `write_cur`/`write_ani` after each `resize()`. Applied to the hi-res render
   instead, downsampling averages it into a flat wash and the frost texture
