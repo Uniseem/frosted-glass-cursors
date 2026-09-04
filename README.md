@@ -1,6 +1,6 @@
 # Frosted Glass — Windows cursor scheme
 
-A complete 17-pointer Windows mouse cursor scheme: translucent smoked glass with
+A complete 17-pointer Windows mouse cursor scheme: translucent dark slate blue glass with
 a flat white edge, speckled frost texture and a soft drop shadow. No glow, no
 bloom. Rendered from vector source at 5 resolutions (32/48/64/96/128 px) so it
 stays sharp on high-DPI displays.
@@ -174,8 +174,8 @@ Knobs, all in `source/neonlib.py` except `GROW`:
 
 | Constant | Default | Effect |
 |---|---|---|
-| `GLASS` | 3 smoked blue-grey stops | Glass tint gradient |
-| `GLASS_RED` | 3 dark rose stops | Tint for `unavail.cur` only |
+| `GLASS` | 3 dark slate blue stops | Glass tint gradient |
+| `GLASS_RED` | 3 dark rose stops | Tint for `unavail.cur` only — deliberately off-palette, it is the set's only semantic colour |
 | `ALPHA` | `0.72` | Glass opacity. Lower = more see-through, harder to see |
 | `GRAIN` | `0.115` | Frost speckle strength. `0` gives smooth glass |
 | `RIM` | `1.45` | White edge width in design units |

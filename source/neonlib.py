@@ -10,9 +10,10 @@ N = U * S           # hi-res canvas edge
 CUR_SIZES = [32, 48, 64, 96, 128]
 ANI_SIZES = [32, 48, 64]
 
-# smoked glass, plus a rose variant for "unavailable".
+# dark slate blue glass, plus a rose variant for "unavailable"
+# (kept warm on purpose - it is the only semantic colour in the set).
 # see preview/depth-ladder.png for the range that was considered
-GLASS = [(0x69, 0x6D, 0x78), (0x4A, 0x52, 0x65), (0x3D, 0x46, 0x5B)]
+GLASS = [(0x60, 0x73, 0x94), (0x3E, 0x4F, 0x6E), (0x2E, 0x3C, 0x58)]
 GLASS_RED = [(0x73, 0x64, 0x66), (0x6E, 0x46, 0x4E), (0x67, 0x37, 0x46)]
 
 ALPHA = 0.72        # base glass opacity
