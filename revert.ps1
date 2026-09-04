@@ -1,0 +1,48 @@
+# Restore the mouse pointers that were in use before "Neon Glow" was installed.
+$ErrorActionPreference = 'Stop'
+
+$Dest   = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Cursors\NeonGlow'
+$Backup = Join-Path $Dest 'cursors-backup.reg'
+$Key    = 'HKCU:\Control Panel\Cursors'
+
+if (Test-Path $Backup) {
+  # wipe the current values first so nothing from the neon scheme lingers
+  $keep = @('ContactVisualization', 'CursorBaseSize', 'GestureVisualization', 'Schemes')
+  Get-Item $Key | Select-Object -ExpandProperty Property | ForEach-Object {
+    if ($keep -notcontains $_) { Remove-ItemProperty -Path $Key -Name $_ -ErrorAction SilentlyContinue }
+  }
+  # note: do NOT redirect reg.exe stderr here - PS 5.1 turns its success
+  # message into a terminating NativeCommandError under -ErrorAction Stop
+  $null = & reg.exe import $Backup
+  if ($LASTEXITCODE -ne 0) { throw "reg import failed ($LASTEXITCODE)" }
+  Write-Output "restored from $Backup"
+} else {
+  # no backup: fall back to the stock Windows Aero scheme
+  $aero = [ordered]@{
+    'Arrow' = 'aero_arrow.cur'; 'Help' = 'aero_helpsel.cur'; 'AppStarting' = 'aero_working.ani'
+    'Wait' = 'aero_busy.ani'; 'Crosshair' = ''; 'IBeam' = ''; 'NWPen' = 'aero_pen.cur'
+    'No' = 'aero_unavail.cur'; 'SizeNS' = 'aero_ns.cur'; 'SizeWE' = 'aero_ew.cur'
+    'SizeNWSE' = 'aero_nwse.cur'; 'SizeNESW' = 'aero_nesw.cur'; 'SizeAll' = 'aero_move.cur'
+    'UpArrow' = 'aero_up.cur'; 'Hand' = 'aero_link.cur'; 'Pin' = 'aero_pin.cur'
+    'Person' = 'aero_person.cur'
+  }
+  foreach ($n in $aero.Keys) {
+    $v = $aero[$n]
+    if ($v -ne '') { $v = "C:\Windows\cursors\$v" }
+    Set-ItemProperty -Path $Key -Name $n -Value $v
+  }
+  Set-ItemProperty -Path $Key -Name '(default)' -Value 'Windows Aero'
+  Write-Output 'no backup found - reset to the stock Windows Aero pointers'
+}
+
+# drop the scheme entry from the Settings dropdown
+Remove-ItemProperty -Path (Join-Path $Key 'Schemes') -Name 'Neon Glow' -ErrorAction SilentlyContinue
+
+Add-Type -Namespace Win32 -Name Spi -MemberDefinition @'
+[DllImport("user32.dll", SetLastError=true)]
+public static extern bool SystemParametersInfo(uint a, uint b, System.IntPtr c, uint d);
+'@
+$null = [Win32.Spi]::SystemParametersInfo(0x0057, 0, [System.IntPtr]::Zero, 0x03)
+
+Write-Output 'done - pointers reverted'
+Write-Output "(the cursor files are still in $Dest if you want them back)"
