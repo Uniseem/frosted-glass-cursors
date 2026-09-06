@@ -66,7 +66,21 @@ New-ItemProperty -Path $SchemesKey -Name $SchemeName -Value $SchemeStr `
 # drop the stale dropdown entry from the old name, if one is there
 Remove-ItemProperty -Path $SchemesKey -Name 'Neon Glow' -ErrorAction SilentlyContinue
 
-# ---- 4. apply it ----------------------------------------------------------
+# ---- 4. stop themes from overwriting the pointers --------------------------
+# A .theme file carries its own [Control Panel\Cursors] section. While
+# ThemeChangesMousePointers is set, Windows re-applies it at logon and this
+# scheme silently reverts: the registry below still reads as ours, but the
+# session loads the theme's stock aero pointers instead.
+$ThemeKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes'
+$ThemeBak = Join-Path $Dest 'theme-pointers.bak'
+$prev = (Get-ItemProperty $ThemeKey -ErrorAction SilentlyContinue).ThemeChangesMousePointers
+if ((-not (Test-Path $ThemeBak)) -and $null -ne $prev) {
+  Set-Content -Path $ThemeBak -Value $prev -Encoding ascii
+}
+Set-ItemProperty $ThemeKey -Name ThemeChangesMousePointers -Value 0 -Type DWord
+Write-Output "themes no longer allowed to change the pointers"
+
+# ---- 5. apply it ----------------------------------------------------------
 foreach ($name in $Map.Keys) {
   Set-ItemProperty -Path $Key -Name $name -Value (Join-Path $Dest $Map[$name])
 }
@@ -76,7 +90,13 @@ Set-ItemProperty -Path $Key -Name 'Scheme Source' -Value 2 -Type DWord
 Add-Type -Namespace Win32 -Name Spi -MemberDefinition @'
 [DllImport("user32.dll", SetLastError=true)]
 public static extern bool SystemParametersInfo(uint a, uint b, System.IntPtr c, uint d);
+[DllImport("user32.dll")]
+public static extern bool SetProcessDPIAware();
 '@
+# PowerShell is DPI-unaware. Without this the reload below runs in a virtualised
+# 96-DPI context, so Windows picks the 32px frame out of each file - on a 200%
+# display the pointer then comes out at half size.
+$null = [Win32.Spi]::SetProcessDPIAware()
 $null = [Win32.Spi]::SystemParametersInfo(0x0057, 0, [System.IntPtr]::Zero, 0x03)
 
 Write-Output "scheme '$SchemeName' applied"

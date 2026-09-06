@@ -46,10 +46,26 @@ foreach ($n in @('Frosted Glass', 'Neon Glow')) {
   Remove-ItemProperty -Path $SchemesKey -Name $n -ErrorAction SilentlyContinue
 }
 
+# hand the pointers back to the theme engine
+$ThemeKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes'
+$ThemeBak = Join-Path $Dest 'theme-pointers.bak'
+if (Test-Path $ThemeBak) {
+  $v = [int]((Get-Content $ThemeBak -Raw).Trim())
+  Set-ItemProperty $ThemeKey -Name ThemeChangesMousePointers -Value $v -Type DWord
+  Remove-Item $ThemeBak -Force
+  Write-Output "restored ThemeChangesMousePointers = $v"
+} else {
+  Set-ItemProperty $ThemeKey -Name ThemeChangesMousePointers -Value 1 -Type DWord
+  Write-Output "ThemeChangesMousePointers set back to 1 (no saved value found)"
+}
+
 Add-Type -Namespace Win32 -Name Spi -MemberDefinition @'
 [DllImport("user32.dll", SetLastError=true)]
 public static extern bool SystemParametersInfo(uint a, uint b, System.IntPtr c, uint d);
+[DllImport("user32.dll")]
+public static extern bool SetProcessDPIAware();
 '@
+$null = [Win32.Spi]::SetProcessDPIAware()
 $null = [Win32.Spi]::SystemParametersInfo(0x0057, 0, [System.IntPtr]::Zero, 0x03)
 
 Write-Output 'done - pointers reverted'
