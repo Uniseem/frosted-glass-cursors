@@ -36,6 +36,7 @@ foreach ($f in $Map.Values) {
   if (-not (Test-Path $s)) { throw "missing generated cursor: $s" }
   Copy-Item $s (Join-Path $Dest $f) -Force
 }
+Copy-Item (Join-Path $PSScriptRoot 'apply-cursors.ps1') (Join-Path $Dest 'apply-cursors.ps1') -Force
 Write-Output "installed $($Map.Count) cursor files -> $Dest"
 
 # ---- 2. back up the current settings --------------------------------------
@@ -100,6 +101,31 @@ $null = [Win32.Spi]::SetProcessDPIAware()
 $null = [Win32.Spi]::SystemParametersInfo(0x0057, 0, [System.IntPtr]::Zero, 0x03)
 
 Write-Output "scheme '$SchemeName' applied"
-if (Test-Path $Legacy) {
-  Write-Output "note: the old folder $Legacy is no longer used and can be deleted"
+
+# ---- 6. re-apply at logon --------------------------------------------------
+# Windows applies the active theme's [Control Panel\Cursors] section during
+# logon regardless of ThemeChangesMousePointers - that flag only covers
+# interactive theme switching - so without this the session comes up with the
+# stock pointers even though the registry still names ours.
+#
+# A Startup-folder shortcut rather than a scheduled task: Explorer launches it
+# directly in the interactive session, with none of Task Scheduler's session
+# and principal semantics to get wrong. The delay lives inside the script.
+$LnkPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'Frosted Glass Cursors.lnk'
+try {
+  $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $ws = New-Object -ComObject WScript.Shell
+  $sc = $ws.CreateShortcut($LnkPath)
+  $sc.TargetPath  = $exe
+  $sc.Arguments   = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -Delay 20' -f (Join-Path $Dest 'apply-cursors.ps1')
+  $sc.WorkingDirectory = $Dest
+  $sc.WindowStyle = 7
+  $sc.Description = 'Re-apply the Frosted Glass mouse pointers after the logon theme overwrites them.'
+  $sc.Save()
+  Write-Output "startup entry created (re-applies 20s after sign-in)"
+} catch {
+  Write-Output "WARNING: could not create the startup entry - $($_.Exception.Message)"
+  Write-Output "the pointers will revert to the Windows defaults on the next sign-in"
 }
+# drop the scheduled task an earlier version of this installer used
+Unregister-ScheduledTask -TaskName 'FrostedGlassCursors' -Confirm:$false -ErrorAction SilentlyContinue

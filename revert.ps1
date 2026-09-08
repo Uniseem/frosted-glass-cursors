@@ -68,5 +68,10 @@ public static extern bool SetProcessDPIAware();
 $null = [Win32.Spi]::SetProcessDPIAware()
 $null = [Win32.Spi]::SystemParametersInfo(0x0057, 0, [System.IntPtr]::Zero, 0x03)
 
+$lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Frosted Glass Cursors.lnk'
+if (Test-Path $lnk) { Remove-Item $lnk -Force }
+Unregister-ScheduledTask -TaskName 'FrostedGlassCursors' -Confirm:$false -ErrorAction SilentlyContinue
+Write-Output 'removed the logon entry'
+
 Write-Output 'done - pointers reverted'
 Write-Output "(the cursor files are still in $Dest if you want them back)"

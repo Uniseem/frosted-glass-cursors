@@ -59,12 +59,16 @@ backup taken on first run. It performs exactly these steps:
    mouse settings → Pointers, and removes the stale `Neon Glow` entry.
 4. Sets `ThemeChangesMousePointers = 0` under
    `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes`, saving the previous
-   value to `…\FrostedGlass	heme-pointers.bak` on first run. **Without this the
-   install does not survive a reboot** — see [Two traps](#two-traps) below.
+   value to `…\FrostedGlass\theme-pointers.bak` on first run. This stops
+   *interactive* theme switches from taking the pointers back. It does **not**
+   cover logon — see [Three traps](#three-traps) below.
 5. Sets the 17 pointer values, `(default) = "Frosted Glass"`, `Scheme Source = 2`.
 6. Calls `SetProcessDPIAware()` and then
    `SystemParametersInfo(SPI_SETCURSORS, 0, NULL, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)`.
-   **The DPI call is not optional** — see [Two traps](#two-traps).
+   **The DPI call is not optional** — see [Three traps](#three-traps).
+7. Drops a shortcut in the user's Startup folder that re-runs
+   `apply-cursors.ps1 -Delay 20` at every sign-in. **Step 4 on its own does not
+   make the install survive a reboot** — see [Three traps](#three-traps).
 
 **No reboot and no sign-out are needed.** The pointer changes immediately. Some
 already-running apps keep their old cursor until they next receive focus.
@@ -115,27 +119,29 @@ Windows Aero pointers, removes both scheme entries from the dropdown, restores
 | Script blocked from running | Execution policy | Invoke with `-ExecutionPolicy Bypass` as shown above |
 | `NativeCommandError` from `reg.exe` despite success | PowerShell 5.1 wraps a native exe's stderr in an ErrorRecord under `-ErrorAction Stop` | Already handled — never add `2>$null` to the `reg.exe` calls in these scripts |
 | Pointer unchanged in one app | That process has not refreshed its cursor | Focus another window and back, or restart the app |
-| **Pointer is back to the Windows default after a reboot** | The active theme re-applied its own `[Control Panel\Cursors]` section at logon. `HKCU\Control Panel\Cursors` still reads as this scheme — only the session reverted | `install.ps1` sets `ThemeChangesMousePointers = 0`. If it came back, check that value is still `0` |
+| **Pointer is back to the Windows default after a reboot** | The active theme re-applied its own `[Control Panel\Cursors]` section at logon. `HKCU\Control Panel\Cursors` still reads as this scheme — only the session reverted | The Startup shortcut re-applies it 20s after sign-in. Check it is still in `shell:startup`, and that `…\FrostedGlass\apply-log.txt` gained a line at the last sign-in. `ThemeChangesMousePointers = 0` alone is **not** enough |
 | **Pointer is half size on a high-DPI display** | `SPI_SETCURSORS` was called from a DPI-unaware process, so Windows reloaded the cursors in a virtualised 96-DPI context and chose the 32px frame | `install.ps1` calls `SetProcessDPIAware()` first. Never call `SPI_SETCURSORS` from PowerShell without it |
 | Pointer hard to see on a white page | Expected trade-off — see [Legibility](#legibility) | Raise `ALPHA`, or darken the mid stop of `GLASS` |
 | Pointer looks the wrong size | User's `CursorBaseSize` is not 32 | Leave it — the files carry 32/48/64/96/128 px and Windows picks to match |
 
 ---
 
-## <a id="two-traps"></a>Two traps this installer works around
+## <a id="three-traps"></a>Three traps this installer works around
 
-Both were found by measuring the live cursor with `GetCursorInfo` +
+All three were found by measuring the live cursor with `GetCursorInfo` +
 `GetIconInfo` + `GetDIBits` and comparing its ink extents against the frames in
-the file, rather than by looking at the registry — in both cases the registry
-read as correct while the screen did not.
+the file, rather than by reading the registry — in every case the registry read
+as correct while the screen did not. Do not diagnose this scheme from the
+registry alone.
 
-**1. Themes silently take the pointers back.** Every `.theme` file, the stock
-`spotlight.theme` included, carries a `[Control Panel\Cursors]` section that
-names the `aero_*` defaults. While `ThemeChangesMousePointers` is `1`, Windows
-applies it at logon. The symptom is confusing because
-`HKCU\Control Panel\Cursors` still points at this scheme afterwards — only the
-running session reverted, so anything that inspects the registry concludes the
-install is fine.
+**1. Themes take the pointers back at logon, and the flag does not stop them.**
+Every `.theme` file, the stock `spotlight.theme` included, carries a
+`[Control Panel\Cursors]` section naming the `aero_*` defaults, and Windows
+applies the active theme during sign-in. `ThemeChangesMousePointers = 0` governs
+*interactive* theme switching only — measured on Windows 11, the logon path
+ignores it and loads the theme's pointers anyway. The symptom is confusing
+because `HKCU\Control Panel\Cursors` still points at this scheme afterwards:
+only the running session reverted. This is why step 7 exists.
 
 **2. A DPI-unaware caller loads the wrong frame.** `SPI_SETCURSORS` reloads
 every cursor in the DPI context of the calling process. PowerShell is
@@ -145,8 +151,22 @@ live cursor bitmap is 32×32 — a pointer at half its proper size, which reads 
 "the cursor shrank" rather than as an installer bug. `SetProcessDPIAware()`
 before the call fixes it.
 
-To check both at once, compare the live cursor against the file it should have
-come from:
+**3. Task Scheduler is the wrong tool for step 7.** The obvious way to re-apply
+at logon is a scheduled task, and it is a trap. Registered `-AtLogOn` it sat in
+`Queued` and never launched its process — `Get-ScheduledTaskInfo` reported
+`LastTaskResult` `0x0` while nothing had run, so even the failure is silent.
+A Startup-folder shortcut is launched by Explorer directly in the interactive
+session, with none of Task Scheduler's session and principal semantics to get
+wrong, and it worked first try. `apply-cursors.ps1` logs its session id to
+`apply-log.txt` on every run; a `session=0` line there would mean whatever
+launched it was not interactive and `SPI_SETCURSORS` never reached the desktop.
+
+One more thing not to trust: `SystemParametersInfo(SPI_SETCURSORS, …)` has been
+observed **returning `False` while the pointers did change**. Verify by
+measuring the cursor, not by checking that return value.
+
+To check all of this at once, compare the live cursor against the file it should
+have come from:
 
 ```powershell
 # ink extents of the live pointer should match the frame in arrow.cur:
